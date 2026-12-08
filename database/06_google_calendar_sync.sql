@@ -349,9 +349,9 @@ SELECT
     s.version,
     CASE s.estado
         WHEN 'SINCRONIZADA'         THEN 'Sincronizada'
-        WHEN 'PENDIENTE'            THEN 'Sincronizacion pendiente'
+        WHEN 'PENDIENTE'            THEN 'Sincronización pendiente'
         WHEN 'ERROR'                THEN 'No sincronizada con Google Calendar'
-        WHEN 'RECONEXION_REQUERIDA' THEN 'Reconexion requerida'
+        WHEN 'RECONEXION_REQUERIDA' THEN 'Reconexión requerida'
         WHEN 'OMITIDA'              THEN 'No sincronizada (cuenta desconectada)'
     END                       AS texto_ui,
     -- Datos del evento (se leen siempre de la reserva: fuente de verdad)
@@ -360,9 +360,15 @@ SELECT
     r.fecha_inicio            AS inicio_evento,
     r.fecha_fin               AS fin_evento,
     'America/Bogota'          AS zona_horaria,
-    r.estado                  AS estado_reserva
+    r.estado                  AS estado_reserva,
+    e.codigo_interno          AS espacio_codigo,
+    dd.nombre                 AS disciplina_nombre,
+    s.ultimo_error_codigo,
+    s.ultimo_error_mensaje,
+    s.sincronizado_en
 FROM reservas r
 JOIN espacios_deportivos e ON e.id = r.espacio_id
+JOIN disciplinas_deportivas dd ON dd.id = r.disciplina_id
 LEFT JOIN sincronizaciones_calendario s ON s.reserva_id = r.id;
 
 COMMIT;
