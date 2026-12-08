@@ -9,7 +9,7 @@ backend/dist/
 frontend/dist/
 *.tsbuildinfo
 
-# Variables de entorno locales (se incluye .env.example como plantilla)
+# Variables de entorno locales (se incluye backend/.env.example como plantilla)
 .env
 .env.local
 .env.*.local
