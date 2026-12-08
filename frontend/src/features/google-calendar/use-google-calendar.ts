@@ -4,6 +4,7 @@ import {
   GOOGLE_SYNC_CONNECTION_ERROR_MESSAGE,
 } from '../../shared/api/client';
 import {
+  BulkCalendarScheduleResult,
   GoogleConnectionStatusData,
   ReservationSyncDispatchFeedback,
   StudentReservationCalendarItem,
@@ -110,6 +111,22 @@ export class GoogleCalendarFrontendService {
     });
     return apiResponse.data;
   }
+
+  /**
+   * [T07 / SCRUM-12] Agenda en Google Calendar todas las citas activas y futuras que aún no están sincronizadas.
+   *
+   * @returns {Promise<BulkCalendarScheduleResult>} Conteo de citas agendadas y pendientes.
+   */
+  public static async scheduleAllReservations(): Promise<BulkCalendarScheduleResult> {
+    let apiResponse = await ApiClient.requestJson<{
+      success: boolean;
+      data: BulkCalendarScheduleResult;
+    }>(`${GOOGLE_CALENDAR_API_BASE_PATH}/reservations/schedule-all`, {
+      method: 'POST',
+      fallbackErrorMessage: GOOGLE_SYNC_CONNECTION_ERROR_MESSAGE,
+    });
+    return apiResponse.data;
+  }
 }
 
 /**
@@ -182,6 +199,27 @@ export function useRetryReservationSyncMutation() {
   return useMutation({
     mutationFn: (reservaId: string) =>
       GoogleCalendarFrontendService.retryReservationSynchronization(reservaId),
+    onSuccess: () => {
+      queryClientInstance.invalidateQueries({
+        queryKey: [GOOGLE_CALENDAR_STATUS_QUERY_KEY],
+      });
+      queryClientInstance.invalidateQueries({
+        queryKey: [GOOGLE_CALENDAR_RESERVATIONS_QUERY_KEY],
+      });
+    },
+  });
+}
+
+/**
+ * [T07 / SCRUM-12] Hook de mutación del botón "Agendar todas en Google Calendar".
+ *
+ * @returns {ReturnType<typeof useMutation>} Mutación reactiva para el agendamiento automático en lote.
+ */
+export function useScheduleAllReservationsMutation() {
+  let queryClientInstance = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => GoogleCalendarFrontendService.scheduleAllReservations(),
     onSuccess: () => {
       queryClientInstance.invalidateQueries({
         queryKey: [GOOGLE_CALENDAR_STATUS_QUERY_KEY],

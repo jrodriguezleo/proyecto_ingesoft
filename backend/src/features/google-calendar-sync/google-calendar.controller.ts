@@ -76,6 +76,12 @@ export class GoogleCalendarController {
     );
 
     this.router.post(
+      '/reservations/schedule-all',
+      JwtAuthMiddleware.authenticateRequest,
+      this.scheduleAllReservations.bind(this)
+    );
+
+    this.router.post(
       '/reservations/:reservaId/retry',
       JwtAuthMiddleware.authenticateRequest,
       this.retrySingleReservationSync.bind(this)
@@ -253,6 +259,37 @@ export class GoogleCalendarController {
       expressResponse.status(200).json({
         success: true,
         data: retryFeedback,
+      });
+    } catch (caughtError) {
+      nextMiddleware(caughtError);
+    }
+  }
+
+  /**
+   * POST `/api/google-calendar/reservations/schedule-all` ([T07 / SCRUM-12]): agenda en Google Calendar
+   * todas las citas activas y futuras del estudiante que aún no están sincronizadas.
+   *
+   * @param {Request} expressRequest Petición HTTP autenticada del estudiante.
+   * @param {Response} expressResponse Respuesta HTTP con el conteo de citas agendadas y pendientes.
+   * @param {NextFunction} nextMiddleware Delegación al manejador global de errores.
+   * @returns {Promise<void>}
+   */
+  public async scheduleAllReservations(
+    expressRequest: Request,
+    expressResponse: Response,
+    nextMiddleware: NextFunction
+  ): Promise<void> {
+    try {
+      let currentUsuarioId =
+        expressRequest.institutionalUser?.usuarioId || DEFAULT_DEMO_STUDENT_ID;
+      let bulkResult =
+        await this.calendarService.scheduleAllReservationsInGoogleCalendar(
+          currentUsuarioId
+        );
+
+      expressResponse.status(200).json({
+        success: true,
+        data: bulkResult,
       });
     } catch (caughtError) {
       nextMiddleware(caughtError);

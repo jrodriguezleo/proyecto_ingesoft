@@ -4,6 +4,7 @@ import {
   Calendar,
   CalendarCheck2,
   CalendarPlus,
+  CalendarSync,
   Clock,
   Download,
   ExternalLink,
@@ -31,6 +32,7 @@ import {
   useGoogleCalendarReservations,
   useGoogleCalendarStatus,
   useRetryReservationSyncMutation,
+  useScheduleAllReservationsMutation,
 } from './use-google-calendar';
 
 export const RESCHEDULE_HOUR_OPTIONS: readonly string[] = [
@@ -72,6 +74,7 @@ export function renderGoogleCalendarPanel(): React.JSX.Element {
   let authorizeMutation = useAuthorizeGoogleCalendarMutation();
   let disconnectMutation = useDisconnectGoogleCalendarMutation();
   let retrySyncMutation = useRetryReservationSyncMutation();
+  let scheduleAllMutation = useScheduleAllReservationsMutation();
   let rescheduleMutation = useRescheduleReservationMutation();
   let cancelMutation = useCancelReservationMutation();
 
@@ -187,6 +190,63 @@ export function renderGoogleCalendarPanel(): React.JSX.Element {
   };
 
   /**
+   * [T07 / SCRUM-12] Envía de inmediato una cita aún no sincronizada a Google Calendar
+   * (botón "Agendar en Google Calendar").
+   *
+   * @param {string} reservaId UUID de la cita a agendar.
+   * @returns {Promise<void>}
+   */
+  let handleScheduleSingleReservation = async (
+    reservaId: string
+  ): Promise<void> => {
+    try {
+      let feedback = await retrySyncMutation.mutateAsync(reservaId);
+      if (feedback.advertenciaToast) {
+        showToast(feedback.advertenciaToast, 'error');
+      } else if (feedback.estadoSincronizacion === 'SINCRONIZADA') {
+        showToast('Tu cita quedó agendada en Google Calendar.', 'success');
+      } else {
+        showToast(
+          `Estado de sincronización actualizado: "${feedback.textoUi}".`,
+          'info'
+        );
+      }
+    } catch (caughtError) {
+      let message =
+        caughtError instanceof Error
+          ? caughtError.message
+          : 'No se pudo agendar la cita en Google Calendar.';
+      showToast(message, 'error');
+    }
+  };
+
+  /**
+   * [T07 / SCRUM-12] Agenda en Google Calendar todas las citas pendientes del estudiante
+   * (botón "Agendar todas en Google Calendar").
+   *
+   * @returns {Promise<void>}
+   */
+  let handleScheduleAllReservations = async (): Promise<void> => {
+    try {
+      let bulkResult = await scheduleAllMutation.mutateAsync();
+      showToast(
+        bulkResult.mensaje,
+        bulkResult.requiereReconexion
+          ? 'error'
+          : bulkResult.totalPendientes > 0
+            ? 'info'
+            : 'success'
+      );
+    } catch (caughtError) {
+      let message =
+        caughtError instanceof Error
+          ? caughtError.message
+          : 'No se pudieron agendar tus citas en Google Calendar.';
+      showToast(message, 'error');
+    }
+  };
+
+  /**
    * Abre el formulario en línea para reprogramar una cita existente (HU-003 CA #3).
    *
    * @param {StudentReservationCalendarItem} reservationItem Cita seleccionada para reprogramar.
@@ -256,6 +316,10 @@ export function renderGoogleCalendarPanel(): React.JSX.Element {
 
   let currentConnectionCode = connectionStatus?.estadoCodigo || 'DESCONECTADA';
   let currentConnectionLabel = connectionStatus?.estadoTexto || 'No conectado';
+  let isGoogleConnected = currentConnectionCode === 'CONECTADA';
+  let schedulableReservationsCount = studentReservations.filter(
+    (reservationItem) => reservationItem.puedeAgendarEnGoogle
+  ).length;
 
   return (
     <section
@@ -449,17 +513,36 @@ export function renderGoogleCalendarPanel(): React.JSX.Element {
               Mis Citas Agendadas en UNAL-SPACE ({studentReservations.length})
             </span>
           </h3>
-          <button
-            type="button"
-            onClick={() => {
-              refetchStatus();
-              refetchReservations();
-            }}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
-          >
-            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            <span>Actualizar estado</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* [T07 / SCRUM-12] Agendamiento automático en lote */}
+            {isGoogleConnected && schedulableReservationsCount > 0 && (
+              <button
+                type="button"
+                data-testid="google-schedule-all-button"
+                disabled={scheduleAllMutation.isPending}
+                onClick={handleScheduleAllReservations}
+                className="inline-flex items-center gap-1 rounded-lg bg-unal-green px-2.5 py-1 text-xs font-bold text-white shadow-sm transition hover:bg-unal-dark disabled:opacity-50"
+              >
+                <CalendarSync className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {scheduleAllMutation.isPending
+                    ? 'Agendando...'
+                    : `Agendar todas en Google Calendar (${schedulableReservationsCount})`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                refetchStatus();
+                refetchReservations();
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              <span>Actualizar estado</span>
+            </button>
+          </div>
         </div>
 
         {studentReservations.length === 0 ? (
@@ -532,8 +615,28 @@ export function renderGoogleCalendarPanel(): React.JSX.Element {
 
                     {/* Acciones por cita: Reintentar (Error #6), Agregar a mi calendario (CA #6), Reprogramar (CA #3) y Cancelar (CA #4) */}
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* [T07 / SCRUM-12] Agendamiento automático de una cita aún no sincronizada */}
+                      {isGoogleConnected &&
+                        reservationItem.puedeAgendarEnGoogle &&
+                        !reservationItem.puedeReintentar && (
+                          <button
+                            type="button"
+                            data-testid="google-schedule-reservation-button"
+                            disabled={retrySyncMutation.isPending}
+                            onClick={() =>
+                              handleScheduleSingleReservation(
+                                reservationItem.reservaId
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-unal-green px-2.5 py-1.5 font-bold text-white transition hover:bg-unal-dark disabled:opacity-50"
+                          >
+                            <CalendarSync className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Agendar en Google Calendar</span>
+                          </button>
+                        )}
+
                       {reservationItem.puedeReintentar &&
-                        currentConnectionCode === 'CONECTADA' && (
+                        isGoogleConnected && (
                           <button
                             type="button"
                             disabled={retrySyncMutation.isPending}

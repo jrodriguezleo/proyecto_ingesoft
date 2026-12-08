@@ -21,6 +21,7 @@ import { ApplicationError } from '../../shared/middlewares/error-handler';
 import { DEFAULT_JWT_SECRET } from '../../shared/middlewares/auth-jwt';
 import { TokenCipherService } from '../../shared/security/token-cipher';
 import {
+  BulkCalendarScheduleResultDto,
   CalendarEventUpsertInput,
   CalendarSyncStateCode,
   GoogleConnectionStateLabel,
@@ -775,6 +776,92 @@ export class GoogleCalendarService {
   }
 
   /**
+   * [T07 / SCRUM-12] Indica si una cita puede enviarse a Google Calendar con el botón "Agendar en Google Calendar":
+   * la reserva sigue activa, aún no termina y no está ya sincronizada ni en proceso.
+   *
+   * @param {string} estadoReserva Estado de la reserva en UNAL-SPACE.
+   * @param {Date} fechaFin Fin de la cita.
+   * @param {CalendarSyncStateCode} syncState Estado actual de sincronización.
+   * @param {Date} [referenceNow] Fecha de referencia (inyectable para pruebas).
+   * @returns {boolean} `true` si la cita se puede agendar en Google Calendar.
+   */
+  public static isReservationSchedulable(
+    estadoReserva: string,
+    fechaFin: Date,
+    syncState: CalendarSyncStateCode,
+    referenceNow: Date = new Date()
+  ): boolean {
+    let isActiveReservation =
+      estadoReserva === 'PENDIENTE' || estadoReserva === 'CONFIRMADA';
+    let isUpcoming = fechaFin.getTime() > referenceNow.getTime();
+    let isNotYetInGoogle = syncState !== 'SINCRONIZADA';
+    return isActiveReservation && isUpcoming && isNotYetInGoogle;
+  }
+
+  /**
+   * [T07 / SCRUM-12] Botón "Agendar todas en Google Calendar": encola todas las citas activas y futuras del estudiante
+   * que aún no están en su calendario (`fn_resincronizar_citas`) y las despacha de inmediato una por una.
+   * Las que Google no acepte en este momento quedan "Pendiente" y el worker Outbox las reintenta.
+   *
+   * @param {string} usuarioId UUID del estudiante autenticado.
+   * @returns {Promise<BulkCalendarScheduleResultDto>} Conteo de citas encoladas, sincronizadas y pendientes.
+   */
+  public async scheduleAllReservationsInGoogleCalendar(
+    usuarioId: string
+  ): Promise<BulkCalendarScheduleResultDto> {
+    let existingConnection =
+      await this.calendarQuery.findConnectionByUserId(usuarioId);
+
+    if (!existingConnection || existingConnection.estado !== 'CONECTADA') {
+      throw new ApplicationError(
+        'Conecta tu cuenta de Google Calendar para agendar automáticamente tus citas.',
+        400,
+        'GOOGLE_NOT_CONNECTED'
+      );
+    }
+
+    let totalEncoladas =
+      await this.calendarQuery.enqueueFutureReservationsOnConnect(usuarioId);
+
+    let studentReservations =
+      await this.calendarQuery.findStudentReservationsWithSyncStatus(usuarioId);
+    let pendingReservationIds = studentReservations
+      .filter((row) => row.estadoSincronizacion === 'PENDIENTE')
+      .map((row) => row.reservaId);
+
+    let totalSincronizadas = 0;
+    let requiereReconexion = false;
+    for (let reservaId of pendingReservationIds) {
+      let dispatchFeedback =
+        await this.dispatchReservationSyncBestEffort(reservaId);
+      if (dispatchFeedback.estadoSincronizacion === 'SINCRONIZADA') {
+        totalSincronizadas += 1;
+      } else if (
+        dispatchFeedback.estadoSincronizacion === 'RECONEXION_REQUERIDA'
+      ) {
+        requiereReconexion = true;
+      }
+    }
+
+    let totalPendientes = pendingReservationIds.length - totalSincronizadas;
+    let mensaje = requiereReconexion
+      ? GOOGLE_RECONNECT_REQUIRED_MESSAGE
+      : pendingReservationIds.length === 0
+        ? 'Todas tus citas ya están en Google Calendar.'
+        : totalPendientes === 0
+          ? `Se agendaron ${totalSincronizadas} cita(s) en tu Google Calendar.`
+          : `Se agendaron ${totalSincronizadas} cita(s); ${totalPendientes} quedaron pendientes y se reintentarán automáticamente.`;
+
+    return {
+      totalEncoladas,
+      totalSincronizadas,
+      totalPendientes,
+      requiereReconexion,
+      mensaje,
+    };
+  }
+
+  /**
    * Obtiene las citas activas del estudiante junto con su estado de sincronización en Google Calendar,
    * URL precargada "Agregar a Google Calendar" y URL de descarga `.ics` (HU-003 CA #2, #6 y Error #6).
    *
@@ -834,6 +921,11 @@ export class GoogleCalendarService {
           : null,
         puedeReintentar:
           resolvedSyncState === 'ERROR' || resolvedSyncState === 'PENDIENTE',
+        puedeAgendarEnGoogle: GoogleCalendarService.isReservationSchedulable(
+          row.estadoReserva,
+          row.fechaFin,
+          resolvedSyncState
+        ),
         googleCalendarTemplateUrl: templateUrl,
         icsDownloadUrl: `/api/google-calendar/reservations/${row.reservaId}/ics`,
       };

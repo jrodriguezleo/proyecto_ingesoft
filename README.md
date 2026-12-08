@@ -268,6 +268,7 @@ Cada método y función del sistema incluye su bloque de documentación especifi
 | `POST` | `/api/google-calendar/disconnect` | `google-calendar-sync` | **HU-003 CA #5:** Revoca token OAuth y desconecta cuenta sin alterar reservas locales. |
 | `GET` | `/api/google-calendar/reservations` | `google-calendar-sync` | **HU-003:** Lista citas del estudiante con estado de sincronización y enlaces de respaldo. |
 | `POST` | `/api/google-calendar/reservations/:reservaId/retry` | `google-calendar-sync` | **HU-003 Error #6:** Reintento manual de sincronización para citas pendientes o con error. |
+| `POST` | `/api/google-calendar/reservations/schedule-all` | `google-calendar-sync` | **T07 (SCRUM-12):** Botón "Agendar todas en Google Calendar": agenda las citas activas y futuras que aún no están sincronizadas. |
 | `GET` | `/api/google-calendar/reservations/:reservaId/ics` | `google-calendar-sync` | **HU-003 CA #6:** Descarga archivo de calendario `.ics` (RFC 5545) sin requerir permisos OAuth. |
 
 ---
