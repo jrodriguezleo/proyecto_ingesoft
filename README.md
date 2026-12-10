@@ -1,4 +1,4 @@
-# UNALSpace — Sistema Integral para la Gestión y Reserva de Espacios Universitarios (MVP · Incremento 1)
+# UNALSpace — Sistema Integral para la Gestión y Reserva de Espacios Universitarios (MVP · Incrementos 1 y 2)
 
 **Universidad Nacional de Colombia — Sede Bogotá · Facultad de Ingeniería**  
 **Asignatura:** Ingeniería de Software I  
@@ -7,6 +7,9 @@
 - **Oscar David Ariza Rojas** (`@OarizaR`)
 - **David Fernando Ordoñez Pérez** (`@dordonezpe`)
 - **Juan Sebastián Rodríguez León** (`@jrodriguezleo`)
+
+> **Entrega 2 — flujo que se defiende:** [REQ-03](docs/requirements/REQ-03.md) / [HU-003](docs/user-stories/HU-003.md), sincronización de citas con Google Calendar. Escenario 2 (principal), Escenario 7 (rechazo) y regla BR-03.1.
+> Versión defendida: tag `v1.0-delivery-2`. Trazabilidad, pruebas y guion de la demo en [`docs/delivery-2/`](docs/delivery-2/README.md). Documentación de interfaz en [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
 ---
 
@@ -20,7 +23,8 @@
 7. [Referencia de Endpoints de la API REST](#7-referencia-de-endpoints-de-la-api-rest)
 8. [Guía de Instalación y Ejecución Paso a Paso](#8-guía-de-instalación-y-ejecución-paso-a-paso)
 9. [Pruebas Automatizadas](#9-pruebas-automatizadas)
-10. [Licencia de Software (MIT License)](#10-licencia-de-software-mit-license)
+10. [Uso de herramientas de IA](#10-uso-de-herramientas-de-ia)
+11. [Licencia de Software (MIT License)](#11-licencia-de-software-mit-license)
 
 ---
 
@@ -239,6 +243,14 @@ Cada método y función del sistema incluye su bloque de documentación especifi
 - **CA #6 (Espacio no encontrado / ID inválido - Excepción):** Si se consulta un ID inexistente o retirado, muestra exactamente:  
   `"El espacio solicitado no existe o fue retirado del sistema."`
 
+### SLICE 3: Sincronización de Citas con Google Calendar (`[REQ-03]` / `[HU-003]` — Incremento 2)
+- **CA #1 (Conexión OAuth 2.0 + PKCE):** Muestra los permisos mínimos solicitados (`calendar.app.created`, `openid`, `email`), cifra el `refresh_token` en reposo con **AES-256-GCM** (`BYTEA` + `clave_version`), crea el calendario secundario **`"UNAL-SPACE"`** (`America/Bogota`) y muestra el estado **`"Conectado"`** con la cuenta vinculada. Ver [ADR-0005](docs/adr/0005-sincronizacion-unidireccional-google-calendar.md).
+- **CA #2 (Cita nueva sincronizada):** Al agendar una cita, el trigger `trg_reservas_encolar_sync` (patrón **Outbox**) y el Worker asíncrono crean el evento en Google Calendar con ID determinista, nombre del espacio, ubicación (`edificio, ubicación`), zona `America/Bogota` y recordatorio emergente de 30 minutos.
+- **CA #3 (Reprogramación sin duplicados):** Al reprogramar una cita activa, actualiza el mismo evento en Google Calendar (`events.patch`) conservando el `google_event_id`.
+- **CA #4 (Cancelación reflejada):** Al cancelar una cita activa, elimina el evento correspondiente en Google Calendar (`events.delete`, ignorando `404`/`410` si ya fue borrado manualmente).
+- **CA #5 (Desconexión segura):** Revoca el token en Google, limpia `refresh_token_cifrado` (`fn_desconectar_google`), muestra **`"No conectado"`** y conserva intactas las citas en UNALSpace.
+- **CA #6 (Alternativa sin conectar cuenta):** Ofrece en toda cita la acción **`"Agregar a mi calendario"`** mediante enlace precargado a Google Calendar (`action=TEMPLATE`) y descarga de archivo universal **`.ics`** (RFC 5545).
+
 ---
 
 ## 7. Referencia de Endpoints de la API REST
@@ -250,9 +262,18 @@ Cada método y función del sistema incluye su bloque de documentación especifi
 | `POST` | `/api/auth/session` | `shared/auth-jwt` | Confirma un correo institucional `@unal.edu.co` y emite un token JWT firmado. |
 | `GET` | `/api/spaces` | `get-sports-spaces` | Lista y filtra el catálogo de espacios deportivos con su estado de disponibilidad en vivo. |
 | `GET` | `/api/spaces/:id` | `get-space-detail` | **REQ-01:** Retorna la ficha técnica completa, imagen, ubicación y estado actual del espacio. |
-| `GET` | `/api/availability/:id` | `check-space-availability` | **REQ-02:** Ejecuta `fn_disponibilidad_espacio(UUID, DATE)` devolviendo las 15 franjas horarias (06:00–21:00). |
-| `POST` | `/api/availability/reservations` | `check-space-availability` | Registra una reserva en PostgreSQL validando la restricción `EXCLUDE USING gist`. |
-| `DELETE` | `/api/availability/reservations/:spaceId` | `check-space-availability` | Cancela reservas activas en la franja consultada para reflejar el paso inmediato a `"Disponible"`. |
+| `GET` | `/api/availability/:spaceId/slots` | `check-space-availability` | **REQ-02:** Ejecuta `fn_disponibilidad_espacio(UUID, DATE)` devolviendo las 15 franjas horarias (06:00–21:00). |
+| `POST` | `/api/availability/reservations` | `check-space-availability` | Registra una reserva en PostgreSQL (`EXCLUDE USING gist`) y despacha sincronización Outbox. |
+| `PATCH` | `/api/availability/reservations/:reservaId/reschedule` | `check-space-availability` | **HU-003 CA #3:** Reprograma una cita activa y actualiza el mismo evento en Google Calendar. |
+| `PATCH` | `/api/availability/reservations/:reservaId/cancel` | `check-space-availability` | **HU-003 CA #4:** Cancela una reserva activa y elimina su evento en Google Calendar. |
+| `GET` | `/api/google-calendar/status` | `google-calendar-sync` | **HU-003 CA #1/#5:** Estado de conexión OAuth (`Conectado`, `No conectado`, `Reconexión requerida`). |
+| `POST` | `/api/google-calendar/oauth/authorize` | `google-calendar-sync` | **HU-003 CA #1:** Inicia autorización incremental OAuth 2.0 con PKCE (`S256`) y `state` firmado. |
+| `GET` | `/api/google-calendar/oauth/callback` | `google-calendar-sync` | **HU-003 CA #1:** Procesa consentimiento/denegación, cifra `refresh_token` y crea calendario `"UNAL-SPACE"`. |
+| `POST` | `/api/google-calendar/disconnect` | `google-calendar-sync` | **HU-003 CA #5:** Revoca token OAuth y desconecta cuenta sin alterar reservas locales. |
+| `GET` | `/api/google-calendar/reservations` | `google-calendar-sync` | **HU-003:** Lista citas del estudiante con estado de sincronización y enlaces de respaldo. |
+| `POST` | `/api/google-calendar/reservations/:reservaId/retry` | `google-calendar-sync` | **HU-003 Error #6:** Reintento manual de sincronización para citas pendientes o con error. |
+| `POST` | `/api/google-calendar/reservations/schedule-all` | `google-calendar-sync` | **T07 (SCRUM-12):** Botón "Agendar todas en Google Calendar": agenda las citas activas y futuras que aún no están sincronizadas. |
+| `GET` | `/api/google-calendar/reservations/:reservaId/ics` | `google-calendar-sync` | **HU-003 CA #6:** Descarga archivo de calendario `.ics` (RFC 5545) sin requerir permisos OAuth. |
 
 ---
 
@@ -272,16 +293,34 @@ docker compose up -d
 
 > **Inicialización automática:** Al arrancar el backend, `DatabaseInitializer` verifica automáticamente si la base de datos `unal_space` existe en `localhost:5432` y ejecuta `database/DB-UnalSpace.sql` junto con datos semilla del día hábil actual si aún no ha sido creada.
 
-### Paso 2: Instalar y Ejecutar el Backend (Puerto `3001`)
+### Paso 2: Configurar `backend/.env`
 ```bash
 cd backend
 cp .env.example .env
+```
+
+Llena estas variables antes de arrancar:
+
+| Variable | De dónde sale |
+| --- | --- |
+| `JWT_SECRET` | Genérala con `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
+| `TOKEN_ENCRYPTION_KEY` | Genérala con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` | Cliente `unal-space-web-dev` del proyecto `unal-space-dev` en Google Cloud. El secret se pide por interno |
+| `GOOGLE_REDIRECT_URI` | Déjala como viene: `http://localhost:3001/api/google-calendar/oauth/callback` |
+
+> **Si dejas `JWT_SECRET` o `TOKEN_ENCRYPTION_KEY` vacíos**, fuera de producción el backend usa valores aleatorios: cada vez que lo reinicies se cierran las sesiones y toca reconectar Google Calendar. En producción no arranca sin ellos. Los valores que alguna vez estuvieron publicados en el repo se rechazan.
+
+La configuración de Google Cloud y sus capturas están en [`docs/google-cloud/`](docs/google-cloud/README.md). Para conectar Google Calendar hay que entrar con una cuenta registrada como usuario de prueba.
+
+### Paso 3: Instalar y Ejecutar el Backend (Puerto `3001`)
+```bash
+cd backend
 npm install
 npx prisma generate
 npm run dev
 ```
 
-### Paso 3: Instalar y Ejecutar el Frontend (Puerto `5173`)
+### Paso 4: Instalar y Ejecutar el Frontend (Puerto `5173`)
 En una nueva terminal:
 ```bash
 cd frontend
@@ -291,15 +330,30 @@ npm run dev
 
 Abre en el navegador: **`http://localhost:5173`**
 
+Para preparar la demo con Google Calendar sigue el guion de [`docs/demo/SCRUM-15-demo-cuentas-de-prueba.md`](docs/demo/SCRUM-15-demo-cuentas-de-prueba.md).
+
 ---
 
 ## 9. Pruebas Automatizadas
 
-Para ejecutar la suite de pruebas unitarias de los Vertical Slices (`REQ-01`, `REQ-02` y autenticación institucional JWT `@unal.edu.co`):
+Para ejecutar las pruebas del backend: los Vertical Slices de `REQ-01` y `REQ-02`, la autenticación JWT `@unal.edu.co` y, de `REQ-03`, las pruebas unitarias, de integración y de seguridad de Google Calendar, el cifrado de tokens y la validación de respuestas de Google:
 
 ```bash
 cd backend
 npm test
+```
+
+**Pruebas de persistencia (Entrega 2).** [`google-calendar.persistence.test.ts`](backend/src/features/google-calendar-sync/google-calendar.persistence.test.ts) corre contra una base PostgreSQL **de prueba**, separada de la de desarrollo:
+
+1. Con PostgreSQL 16+ corriendo (por ejemplo `docker compose up -d`), deja en `backend/.env` la línea `TEST_DATABASE_URL` que trae `.env.example` (base `unal_space_test`).
+2. Ejecuta `npm test` en `backend/`. Las pruebas borran y recrean `unal_space_test`, cargan `database/DB-UnalSpace.sql` con sus datos de prueba y deshacen cada prueba al terminar. La base de desarrollo (`unal_space`) no se toca.
+3. Sin `TEST_DATABASE_URL`, esas tres pruebas aparecen como *skipped*.
+
+Para solo las pruebas del flujo de la Entrega 2:
+
+```bash
+cd backend
+npx vitest run src/features/google-calendar-sync
 ```
 
 Para verificar la compilación estricta de TypeScript en ambos proyectos:
@@ -311,7 +365,20 @@ npm --prefix frontend run build
 
 ---
 
-## 10. Licencia de Software (MIT License)
+## 10. Uso de herramientas de IA
+
+El curso permite usar asistentes de IA y pide declararlo. Cada integrante debe poder explicar cualquier archivo del flujo que se defiende.
+
+| Herramienta | Dónde | Para qué |
+| --- | --- | --- |
+| Claude (Anthropic) | Trabajo de Oscar Andrés Andrade (SCRUM-9, SCRUM-13, SCRUM-15 y preparación de la Entrega 2) y la reorganización del repositorio (commit `09f084c`). Los commits van a nombre del integrante que revisó y subió el cambio. | Reorganización del repositorio; validación de respuestas del API (SCRUM-9); eliminación de secretos publicados; pruebas de controlador, regla de negocio y persistencia de la Entrega 2; `docs/api/openapi.yaml`; `docs/delivery-2/`; guion de la demo; secciones de este README; borrador de la presentación |
+| [completar: otras herramientas del equipo] | [completar] | [completar] |
+
+> Cada integrante debe completar la tabla con las herramientas que usó en su parte y revisar lo generado con IA en su área antes de la defensa.
+
+---
+
+## 11. Licencia de Software (MIT License)
 
 Este proyecto se distribuye bajo la **Licencia MIT (MIT License)** con fines académicos e institucionales para la **Universidad Nacional de Colombia (Sede Bogotá)**.
 

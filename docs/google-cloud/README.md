@@ -19,3 +19,11 @@ Cliente OAuth 2.0 (Web application): **`unal-space-web-dev`**
 
 4. **Cliente OAuth `unal-space-web-dev` — Orígenes y Redirect URI (`:3001`) con secreto oculto (`****42Ty`)**  
    ![Cliente OAuth unal-space-web-dev](04-oauth-client-unal-space-web-dev.jpg)
+
+## Cómo usarlo en tu máquina
+
+1. Pide el client secret por interno. Nunca lo pegues en Jira, en el repo ni en capturas.
+2. En `backend/.env` pon `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+3. Para conectar Google Calendar tienes que entrar con una de las cuentas registradas como usuario de prueba.
+
+Si Google responde `redirect_uri_mismatch`, revisa que `GOOGLE_REDIRECT_URI` en tu `.env` sea exactamente `http://localhost:3001/api/google-calendar/oauth/callback`.
