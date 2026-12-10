@@ -83,6 +83,17 @@ export interface ReservationSyncDispatchFeedbackDto {
   advertenciaToast: string | null;
 }
 
+/**
+ * [T07 / SCRUM-12] Resultado del botón "Agendar todas en Google Calendar".
+ */
+export interface BulkCalendarScheduleResultDto {
+  totalEncoladas: number;
+  totalSincronizadas: number;
+  totalPendientes: number;
+  requiereReconexion: boolean;
+  mensaje: string;
+}
+
 export interface StudentReservationCalendarItemDto {
   reservaId: string;
   espacioId: string;
@@ -103,6 +114,8 @@ export interface StudentReservationCalendarItemDto {
   ultimoErrorMensaje: string | null;
   sincronizadoEn: string | null;
   puedeReintentar: boolean;
+  /** [T07 / SCRUM-12] Cita activa y futura que aún no está en Google Calendar: habilita "Agendar en Google Calendar". */
+  puedeAgendarEnGoogle: boolean;
   googleCalendarTemplateUrl: string;
   icsDownloadUrl: string;
 }

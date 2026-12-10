@@ -58,6 +58,17 @@ export interface StudentReservationCalendarItem {
   ultimoErrorMensaje: string | null;
   sincronizadoEn: string | null;
   puedeReintentar: boolean;
+  /** [T07 / SCRUM-12] Cita activa y futura que aún no está en Google Calendar. */
+  puedeAgendarEnGoogle: boolean;
   googleCalendarTemplateUrl: string;
   icsDownloadUrl: string;
+}
+
+/** [T07 / SCRUM-12] Resultado del botón "Agendar todas en Google Calendar". */
+export interface BulkCalendarScheduleResult {
+  totalEncoladas: number;
+  totalSincronizadas: number;
+  totalPendientes: number;
+  requiereReconexion: boolean;
+  mensaje: string;
 }
