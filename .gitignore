@@ -28,3 +28,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Secretos: Enlazamiento con el API de Google Cloud: Calendar Google
+.env
+credentials.json
+client_secret*.json
