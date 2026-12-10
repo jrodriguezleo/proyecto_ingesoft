@@ -10,6 +10,7 @@ import {
   StudentReservationCalendarItem,
 } from './google-calendar.types';
 import {
+  BULK_CALENDAR_SCHEDULE_RESPONSE,
   GOOGLE_CONNECTION_STATUS_RESPONSE,
   OAUTH_AUTHORIZATION_RESPONSE,
   OAuthAuthorizationData,
@@ -100,14 +101,11 @@ export class GoogleCalendarFrontendService {
    * @returns {Promise<BulkCalendarScheduleResult>} Conteo de citas agendadas y pendientes.
    */
   public static async scheduleAllReservations(): Promise<BulkCalendarScheduleResult> {
-    let apiResponse = await ApiClient.requestJson<{
-      success: boolean;
-      data: BulkCalendarScheduleResult;
-    }>(`${GOOGLE_CALENDAR_API_BASE_PATH}/reservations/schedule-all`, {
+    return ApiClient.requestJson<BulkCalendarScheduleResult>(`${GOOGLE_CALENDAR_API_BASE_PATH}/reservations/schedule-all`, {
       method: 'POST',
       fallbackErrorMessage: GOOGLE_SYNC_CONNECTION_ERROR_MESSAGE,
+      responseValidator: BULK_CALENDAR_SCHEDULE_RESPONSE,
     });
-    return apiResponse.data;
   }
 }
 

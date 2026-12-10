@@ -371,7 +371,7 @@ El curso permite usar asistentes de IA y pide declararlo. Cada integrante debe p
 
 | Herramienta | Dónde | Para qué |
 | --- | --- | --- |
-| Claude (Anthropic) | Commits firmados por "Claude" o con la línea `Co-Authored-By: Claude` (por ejemplo, "Reorganizar estructura del repositorio" y los PR de SCRUM-9) | Reorganización del repositorio; validación de respuestas del API (SCRUM-9); eliminación de secretos publicados; pruebas de controlador, regla de negocio y persistencia de la Entrega 2; `docs/api/openapi.yaml`; `docs/delivery-2/`; guion de la demo; capturas de Google Cloud; secciones de este README; borrador de la presentación |
+| Claude (Anthropic) | Trabajo de Oscar Andrés Andrade (SCRUM-9, SCRUM-13, SCRUM-15 y preparación de la Entrega 2) y la reorganización del repositorio (commit `09f084c`). Los commits van a nombre del integrante que revisó y subió el cambio. | Reorganización del repositorio; validación de respuestas del API (SCRUM-9); eliminación de secretos publicados; pruebas de controlador, regla de negocio y persistencia de la Entrega 2; `docs/api/openapi.yaml`; `docs/delivery-2/`; guion de la demo; secciones de este README; borrador de la presentación |
 | [completar: otras herramientas del equipo] | [completar] | [completar] |
 
 > Cada integrante debe completar la tabla con las herramientas que usó en su parte y revisar lo generado con IA en su área antes de la defensa.

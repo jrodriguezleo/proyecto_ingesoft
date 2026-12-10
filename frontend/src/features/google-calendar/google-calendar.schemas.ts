@@ -17,6 +17,7 @@ import {
   string,
 } from '../../shared/api/response-validation';
 import {
+  BulkCalendarScheduleResult,
   GoogleConnectionStatusData,
   ReservationSyncDispatchFeedback,
   StudentReservationCalendarItem,
@@ -100,8 +101,18 @@ export const STUDENT_RESERVATION_ITEM_VALIDATOR = object<StudentReservationCalen
   ultimoErrorMensaje: nullable(string()),
   sincronizadoEn: nullable(isoDateTime()),
   puedeReintentar: boolean(),
+  puedeAgendarEnGoogle: boolean(),
   googleCalendarTemplateUrl: safeUrl(),
   icsDownloadUrl: safeUrl(),
+});
+
+/** [T07 / SCRUM-12] Respuesta del botón "Agendar todas en Google Calendar". */
+export const BULK_CALENDAR_SCHEDULE_VALIDATOR = object<BulkCalendarScheduleResult>({
+  totalEncoladas: number({ integer: true, min: 0 }),
+  totalSincronizadas: number({ integer: true, min: 0 }),
+  totalPendientes: number({ integer: true, min: 0 }),
+  requiereReconexion: boolean(),
+  mensaje: string(),
 });
 
 export const GOOGLE_CONNECTION_STATUS_RESPONSE = apiEnvelope(GOOGLE_CONNECTION_STATUS_VALIDATOR);
@@ -110,3 +121,4 @@ export const SYNC_DISPATCH_FEEDBACK_RESPONSE = apiEnvelope(SYNC_DISPATCH_FEEDBAC
 export const STUDENT_RESERVATIONS_RESPONSE = apiEnvelope(
   arrayOf(STUDENT_RESERVATION_ITEM_VALIDATOR)
 );
+export const BULK_CALENDAR_SCHEDULE_RESPONSE = apiEnvelope(BULK_CALENDAR_SCHEDULE_VALIDATOR);
