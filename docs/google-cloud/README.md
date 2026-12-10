@@ -1,13 +1,24 @@
-# Configuración de Google Cloud (SCRUM-7)
+# Evidencia de Configuración en Google Cloud (`[T01]` · `SCRUM-7`)
 
-Capturas del proyecto `unal-space-dev` en Google Cloud, tomadas el 9 de diciembre de 2026. No incluyen el client secret ni los correos de los usuarios de prueba.
+Proyecto configurado en Google Cloud Console: **`unal-space-dev`** (`unal-space-dev-516416`)  
+Cliente OAuth 2.0 (Web application): **`unal-space-web-dev`**
 
-| Captura | Qué muestra |
-| --- | --- |
-| [01-calendar-api-habilitada.png](01-calendar-api-habilitada.png) | Google Calendar API habilitada en el proyecto |
-| [02-publico-modo-prueba-externo.png](02-publico-modo-prueba-externo.png) | App en modo **Prueba**, usuarios externos, 5 usuarios de prueba (los 4 integrantes y `unalspace@gmail.com`) |
-| [03-permisos-calendar-app-created.png](03-permisos-calendar-app-created.png) | Único permiso registrado: `calendar.app.created`, que solo deja manejar el calendario "UNAL-SPACE" que crea la app |
-| [04-cliente-oauth-uris.png](04-cliente-oauth-uris.png) | Cliente `unal-space-web-dev` con el origen `http://localhost:5173` y el URI de redirección `http://localhost:3001/api/google-calendar/oauth/callback` |
+> **Nota de seguridad:** Ninguna de las capturas expone el `Client Secret` completo ni credenciales sensibles. El secreto se entrega únicamente por canal privado al equipo para configurarlo en el archivo local `.env` (ignorado en `.gitignore`).
+
+## Capturas de verificación
+
+1. **Google Calendar API habilitada (`API Enabled`)**  
+   ![Google Calendar API habilitada](01-google-calendar-api-habilitada.png)
+
+2. **Pantalla de consentimiento OAuth — Público y usuarios de prueba (modo *Testing*)**  
+   Incluye los 4 integrantes del equipo (`@unal.edu.co`) y `unalspace@gmail.com`.  
+   ![Usuarios de prueba OAuth](02-oauth-audience-usuarios-prueba.png)
+
+3. **Acceso a datos — Scope mínimo configurado (`calendar.app.created`)**  
+   ![Scopes de acceso a datos](03-oauth-data-access-scopes.png)
+
+4. **Cliente OAuth `unal-space-web-dev` — Orígenes y Redirect URI (`:3001`) con secreto oculto (`****42Ty`)**  
+   ![Cliente OAuth unal-space-web-dev](04-oauth-client-unal-space-web-dev.jpg)
 
 ## Cómo usarlo en tu máquina
 
