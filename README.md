@@ -1,4 +1,4 @@
-# UNALSpace — Sistema Integral para la Gestión y Reserva de Espacios Universitarios (MVP · Incremento 1)
+# UNALSpace — Sistema Integral para la Gestión y Reserva de Espacios Universitarios (MVP · Incrementos 1 y 2)
 
 **Universidad Nacional de Colombia — Sede Bogotá · Facultad de Ingeniería**  
 **Asignatura:** Ingeniería de Software I  
@@ -7,6 +7,9 @@
 - **Oscar David Ariza Rojas** (`@OarizaR`)
 - **David Fernando Ordoñez Pérez** (`@dordonezpe`)
 - **Juan Sebastián Rodríguez León** (`@jrodriguezleo`)
+
+> **Entrega 2 — flujo que se defiende:** [REQ-03](docs/requirements/REQ-03.md) / [HU-003](docs/user-stories/HU-003.md), sincronización de citas con Google Calendar. Escenario 2 (principal), Escenario 7 (rechazo) y regla BR-03.1.
+> Versión defendida: tag `v1.0-delivery-2`. Trazabilidad, pruebas y guion de la demo en [`docs/delivery-2/`](docs/delivery-2/README.md). Documentación de interfaz en [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
 ---
 
@@ -20,7 +23,8 @@
 7. [Referencia de Endpoints de la API REST](#7-referencia-de-endpoints-de-la-api-rest)
 8. [Guía de Instalación y Ejecución Paso a Paso](#8-guía-de-instalación-y-ejecución-paso-a-paso)
 9. [Pruebas Automatizadas](#9-pruebas-automatizadas)
-10. [Licencia de Software (MIT License)](#10-licencia-de-software-mit-license)
+10. [Uso de herramientas de IA](#10-uso-de-herramientas-de-ia)
+11. [Licencia de Software (MIT License)](#11-licencia-de-software-mit-license)
 
 ---
 
@@ -289,16 +293,34 @@ docker compose up -d
 
 > **Inicialización automática:** Al arrancar el backend, `DatabaseInitializer` verifica automáticamente si la base de datos `unal_space` existe en `localhost:5432` y ejecuta `database/DB-UnalSpace.sql` junto con datos semilla del día hábil actual si aún no ha sido creada.
 
-### Paso 2: Instalar y Ejecutar el Backend (Puerto `3001`)
+### Paso 2: Configurar `backend/.env`
 ```bash
 cd backend
 cp .env.example .env
+```
+
+Llena estas variables antes de arrancar:
+
+| Variable | De dónde sale |
+| --- | --- |
+| `JWT_SECRET` | Genérala con `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
+| `TOKEN_ENCRYPTION_KEY` | Genérala con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` | Cliente `unal-space-web-dev` del proyecto `unal-space-dev` en Google Cloud. El secret se pide por interno |
+| `GOOGLE_REDIRECT_URI` | Déjala como viene: `http://localhost:3001/api/google-calendar/oauth/callback` |
+
+> **Si dejas `JWT_SECRET` o `TOKEN_ENCRYPTION_KEY` vacíos**, fuera de producción el backend usa valores aleatorios: cada vez que lo reinicies se cierran las sesiones y toca reconectar Google Calendar. En producción no arranca sin ellos. Los valores que alguna vez estuvieron publicados en el repo se rechazan.
+
+La configuración de Google Cloud y sus capturas están en [`docs/google-cloud/`](docs/google-cloud/README.md). Para conectar Google Calendar hay que entrar con una cuenta registrada como usuario de prueba.
+
+### Paso 3: Instalar y Ejecutar el Backend (Puerto `3001`)
+```bash
+cd backend
 npm install
 npx prisma generate
 npm run dev
 ```
 
-### Paso 3: Instalar y Ejecutar el Frontend (Puerto `5173`)
+### Paso 4: Instalar y Ejecutar el Frontend (Puerto `5173`)
 En una nueva terminal:
 ```bash
 cd frontend
@@ -308,15 +330,30 @@ npm run dev
 
 Abre en el navegador: **`http://localhost:5173`**
 
+Para preparar la demo con Google Calendar sigue el guion de [`docs/demo/SCRUM-15-demo-cuentas-de-prueba.md`](docs/demo/SCRUM-15-demo-cuentas-de-prueba.md).
+
 ---
 
 ## 9. Pruebas Automatizadas
 
-Para ejecutar la suite de pruebas unitarias de los Vertical Slices (`REQ-01`, `REQ-02` y autenticación institucional JWT `@unal.edu.co`):
+Para ejecutar las pruebas del backend: los Vertical Slices de `REQ-01` y `REQ-02`, la autenticación JWT `@unal.edu.co` y, de `REQ-03`, las pruebas unitarias, de integración y de seguridad de Google Calendar, el cifrado de tokens y la validación de respuestas de Google:
 
 ```bash
 cd backend
 npm test
+```
+
+**Pruebas de persistencia (Entrega 2).** [`google-calendar.persistence.test.ts`](backend/src/features/google-calendar-sync/google-calendar.persistence.test.ts) corre contra una base PostgreSQL **de prueba**, separada de la de desarrollo:
+
+1. Con PostgreSQL 16+ corriendo (por ejemplo `docker compose up -d`), deja en `backend/.env` la línea `TEST_DATABASE_URL` que trae `.env.example` (base `unal_space_test`).
+2. Ejecuta `npm test` en `backend/`. Las pruebas borran y recrean `unal_space_test`, cargan `database/DB-UnalSpace.sql` con sus datos de prueba y deshacen cada prueba al terminar. La base de desarrollo (`unal_space`) no se toca.
+3. Sin `TEST_DATABASE_URL`, esas tres pruebas aparecen como *skipped*.
+
+Para solo las pruebas del flujo de la Entrega 2:
+
+```bash
+cd backend
+npx vitest run src/features/google-calendar-sync
 ```
 
 Para verificar la compilación estricta de TypeScript en ambos proyectos:
@@ -328,7 +365,20 @@ npm --prefix frontend run build
 
 ---
 
-## 10. Licencia de Software (MIT License)
+## 10. Uso de herramientas de IA
+
+El curso permite usar asistentes de IA y pide declararlo. Cada integrante debe poder explicar cualquier archivo del flujo que se defiende.
+
+| Herramienta | Dónde | Para qué |
+| --- | --- | --- |
+| Claude (Anthropic) | Trabajo de Oscar Andrés Andrade (SCRUM-9, SCRUM-13, SCRUM-15 y preparación de la Entrega 2) y la reorganización del repositorio (commit `09f084c`). Los commits van a nombre del integrante que revisó y subió el cambio. | Reorganización del repositorio; validación de respuestas del API (SCRUM-9); eliminación de secretos publicados; pruebas de controlador, regla de negocio y persistencia de la Entrega 2; `docs/api/openapi.yaml`; `docs/delivery-2/`; guion de la demo; secciones de este README; borrador de la presentación |
+| Gemini, Claude y Perplexity | Todo el equipo, cada uno en las tareas de su parte | Consultas, apoyo para escribir y revisar código y documentación, y búsqueda de información |
+
+> Cada integrante revisó lo generado con IA en su parte y debe poder explicarlo en la defensa.
+
+---
+
+## 11. Licencia de Software (MIT License)
 
 Este proyecto se distribuye bajo la **Licencia MIT (MIT License)** con fines académicos e institucionales para la **Universidad Nacional de Colombia (Sede Bogotá)**.
 
