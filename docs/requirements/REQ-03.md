@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
+| **Status** | Aprobado |
 | **Team / Author(s)** | Oscar Andres Andrade Medina, Oscar David Ariza Rojas, David Fernando Ordoñez Pérez, Juan Sebastián Rodríguez León |
 | **Date** | 01 de Diciembre de 2026 |
 | **Linked User Story / AC** | HU-003 "User Story UNAL-SPACE" — Criterios de Aceptación #1 a #6 |
