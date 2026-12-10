@@ -55,37 +55,55 @@ En este **Primer Incremento (Sprint 1 / MVP)**, el alcance funcional cubre exclu
 
 Todo el sistema (tanto **Backend** como **Frontend**) está diseñado e implementado estrictamente bajo **Vertical Slice Architecture (VSA)**. No existen capas horizontales genéricas (`controllers/`, `services/`, `repositories/` globales); cada caso de uso es un **Slice vertical autónomo** que encapsula de punta a punta sus rutas, controladores, validaciones DTO, lógica de negocio y consultas directas a **PostgreSQL 16+**.
 
+El código actual tiene **cuatro slices** en cada lado: los tres del Incremento 1 (catálogo, `REQ-01` y `REQ-02`) y el slice de **sincronización con Google Calendar** del Incremento 2 (`REQ-03` / `HU-003`). Lo transversal (conexión a la base, JWT, manejo de errores, configuración de Google y cifrado de tokens) vive en `shared/`.
+
 ```mermaid
 flowchart LR
   subgraph Frontend["Frontend (React 19 + Vite + Tailwind CSS + TanStack Query)"]
     SC["Slice: space-catalog\nSpaceCatalogView.tsx\nuse-space-catalog.ts"]
     SD["Slice: space-detail (REQ-01)\nSpaceDetailModal.tsx\nSpaceFallbackImage.tsx\nuse-space-detail.ts"]
     SA["Slice: space-availability (REQ-02)\nAvailabilityBadge.tsx\nSpaceHourlySlotsGrid.tsx\nuse-space-availability.ts"]
-    SHARED_FE["Shared:\nApiClient (client.ts)\nToast (Toast.tsx)"]
+    GC["Slice: google-calendar (REQ-03)\nGoogleCalendarPanel.tsx\nuse-google-calendar.ts\ngoogle-calendar.schemas.ts"]
+    SHARED_FE["Shared:\nApiClient (client.ts)\nresponse-validation.ts\nToast (Toast.tsx)"]
   end
 
   subgraph Backend["Backend (Node.js + Express + TypeScript + Prisma)"]
     GSS["Slice: get-sports-spaces\nget-sports-spaces.controller.ts\nget-sports-spaces.service.ts\nget-sports-spaces.query.ts"]
     GSD["Slice: get-space-detail (REQ-01)\nget-space-detail.controller.ts\nget-space-detail.query.ts\nget-space-detail.dto.ts"]
-    CSA["Slice: check-space-availability (REQ-02)\ncheck-availability.controller.ts\ncheck-availability.service.ts\ncheck-availability.query.ts"]
-    SHARED_BE["Shared:\nDatabaseConnection (prisma.ts)\nDatabaseInitializer (init-db.ts)\nJwtAuthMiddleware (auth-jwt.ts)\nGlobalErrorHandler (error-handler.ts)"]
+    CSA["Slice: check-space-availability (REQ-02)\ncheck-availability.controller.ts\ncheck-availability.service.ts\ncheck-availability.query.ts\n(reservar, reprogramar, cancelar)"]
+    GCS["Slice: google-calendar-sync (REQ-03)\ngoogle-calendar.controller.ts\ngoogle-calendar.service.ts + Worker Outbox\ngoogle-calendar.query.ts\ngoogle-calendar.gateway.ts\ngoogle-calendar-links.helper.ts (.ics)"]
+    SHARED_BE["Shared:\nDatabaseClient (prisma.ts)\nDatabaseInitializer (init-db.ts)\nJwtAuthMiddleware (auth-jwt.ts)\nGlobalErrorHandler (error-handler.ts)\nGoogleApiConfigService (google-api-config.ts)\nTokenCipherService AES-256-GCM (token-cipher.ts)"]
   end
 
   subgraph Database["PostgreSQL 16+ (America/Bogota)"]
-    PG[("Tablas + ENUMs + Triggers\nEXCLUDE USING gist\nfn_disponibilidad_espacio()\nv_disponibilidad_espacios")]
+    PG[("Tablas + ENUMs + Triggers\nEXCLUDE USING gist\nfn_disponibilidad_espacio()\nv_disponibilidad_espacios\nconexiones_google\nsincronizaciones_calendario (outbox)\nsincronizacion_calendario_log\n(06_google_calendar_sync.sql)")]
   end
+
+  GOOGLE[["Google OAuth 2.0 + Calendar API v3\n(calendario secundario UNAL-SPACE)"]]
 
   SC --> SHARED_FE
   SD --> SHARED_FE
   SA --> SHARED_FE
+  GC --> SHARED_FE
   SHARED_FE -->|HTTP JSON + JWT| GSS
   SHARED_FE -->|HTTP JSON + JWT| GSD
   SHARED_FE -->|HTTP JSON + JWT| CSA
+  SHARED_FE -->|HTTP JSON + JWT| GCS
   GSS --> SHARED_BE
   GSD --> SHARED_BE
   CSA --> SHARED_BE
+  GCS --> SHARED_BE
   SHARED_BE --> PG
+  GCS -->|googleapis| GOOGLE
 ```
+
+**Cómo fluye una cita hacia Google Calendar (patrón Outbox, [ADR-0005](docs/adr/0005-sincronizacion-unidireccional-google-calendar.md)):**
+
+1. El estudiante conecta su cuenta desde `GoogleCalendarPanel` (OAuth 2.0 + PKCE `S256` con `state` firmado). El `refresh_token` se guarda cifrado con **AES-256-GCM** usando `TOKEN_ENCRYPTION_KEY` y se crea el calendario secundario **`"UNAL-SPACE"`**.
+2. Al reservar, reprogramar o cancelar en `check-space-availability`, PostgreSQL encola la operación en la tabla outbox `sincronizaciones_calendario` (trigger `trg_reservas_encolar_sync`), así la reserva local nunca depende de que Google responda.
+3. El **Worker Outbox** (`startBackgroundOutboxWorker()` en `google-calendar.service.ts`, arrancado desde `server.ts`) procesa los pendientes cada cierto intervalo y llama a Google a través de `google-calendar.gateway.ts` (`insert`, `patch`, `delete` idempotentes con ID de evento determinista).
+4. Las respuestas de Google se validan en tiempo de ejecución con Zod (`google-api-responses.schema.ts`), y el frontend valida a su vez las respuestas del backend (`response-validation.ts` y `google-calendar.schemas.ts`).
+5. Si el estudiante no conecta su cuenta, igual puede usar **"Agregar a mi calendario"** (enlace precargado) o descargar el **`.ics`**. Con la cuenta conectada aparecen los botones **"Agendar en Google Calendar"** por cita y **"Agendar todas en Google Calendar"** (T07).
 
 ---
 
@@ -106,20 +124,44 @@ flowchart LR
 │   │   │   │   ├── get-space-detail.controller.ts
 │   │   │   │   ├── get-space-detail.query.ts
 │   │   │   │   └── get-space-detail.dto.ts
-│   │   │   ├── check-space-availability/          # SLICE [REQ-02]: Disponibilidad en tiempo real
+│   │   │   ├── check-space-availability/          # SLICE [REQ-02]: Disponibilidad, reservas, reprogramación y cancelación
 │   │   │   │   ├── check-availability.controller.ts
 │   │   │   │   ├── check-availability.service.ts
 │   │   │   │   ├── check-availability.query.ts    # Invoca fn_disponibilidad_espacio() en Postgres
 │   │   │   │   └── check-availability.dto.ts
-│   │   │   └── vertical-slices.test.ts            # Suite de pruebas unitarias (Vitest)
+│   │   │   ├── google-calendar-sync/              # SLICE [REQ-03 / HU-003]: Sincronización con Google Calendar
+│   │   │   │   ├── google-calendar.controller.ts  # Endpoints OAuth, estado, citas, reintento, "Agendar todas" y .ics
+│   │   │   │   ├── google-calendar.service.ts     # Lógica de negocio (BR-03.1) y Worker Outbox
+│   │   │   │   ├── google-calendar.query.ts       # Consultas SQL parametrizadas (conexiones, outbox, auditoría)
+│   │   │   │   ├── google-calendar.gateway.ts     # Cliente googleapis: OAuth, calendario UNAL-SPACE y eventos
+│   │   │   │   ├── google-calendar-links.helper.ts # IDs deterministas, fechas RFC 3339, enlace plantilla y .ics (RFC 5545)
+│   │   │   │   ├── google-calendar.dto.ts
+│   │   │   │   ├── google-api-responses.schema.ts # [T05] Validación Zod de las respuestas de Google
+│   │   │   │   ├── test-support/
+│   │   │   │   │   └── google-calendar-test-harness.ts # [T08] App Express, repositorio en memoria y Google simulado
+│   │   │   │   ├── google-calendar.test.ts
+│   │   │   │   ├── google-calendar.unit.test.ts         # [T08] Pruebas unitarias
+│   │   │   │   ├── google-calendar.integration.test.ts  # [T08] Pruebas de integración HTTP
+│   │   │   │   ├── google-calendar.security.test.ts     # [T08] Pruebas de seguridad (JWT, state, PKCE, IDOR, inyección)
+│   │   │   │   ├── schedule-all.test.ts                 # [T07] "Agendar todas en Google Calendar"
+│   │   │   │   ├── google-api-responses.test.ts         # [T05] Validación de respuestas de Google
+│   │   │   │   ├── google-calendar.controller.test.ts   # [Entrega 2] Controlador
+│   │   │   │   ├── google-calendar.business-rule.test.ts # [Entrega 2] Regla BR-03.1 y Escenario 7
+│   │   │   │   └── google-calendar.persistence.test.ts  # [Entrega 2] Persistencia contra PostgreSQL de prueba
+│   │   │   └── vertical-slices.test.ts            # Pruebas de los slices del Incremento 1 (Vitest)
 │   │   ├── shared/
+│   │   │   ├── config/google-api-config.ts        # [T03] Lectura y validación de variables de Google
+│   │   │   ├── config/google-api-config.test.ts
 │   │   │   ├── constants/app-constants.ts         # Constantes globales en UPPER_SNAKE_CASE
 │   │   │   ├── database/prisma.ts                 # Singleton PrismaClient conectado a PostgreSQL
 │   │   │   ├── database/init-db.ts                # Auto-inicializador de database/DB-UnalSpace.sql
-│   │   │   ├── middlewares/auth-jwt.ts            # Emisión y validación JWT (@unal.edu.co)
-│   │   │   └── middlewares/error-handler.ts       # Control de timeout (< 10s) y manejo de errores
-│   │   └── server.ts                              # Punto de entrada del servidor HTTP (Puerto 3001)
-│   ├── .env.example
+│   │   │   ├── middlewares/auth-jwt.ts            # Emisión y validación JWT (@unal.edu.co), exige JWT_SECRET propio
+│   │   │   ├── middlewares/error-handler.ts       # Control de timeout (< 10s), 400 de validación y 503 de conexión
+│   │   │   ├── security/token-cipher.ts           # [T04] Cifrado AES-256-GCM de tokens OAuth (TOKEN_ENCRYPTION_KEY)
+│   │   │   ├── security/token-cipher.test.ts
+│   │   │   └── security/published-secrets.test.ts # Rechazo de secretos que estuvieron publicados en el repo
+│   │   └── server.ts                              # Punto de entrada HTTP (Puerto 3001) y arranque del Worker Outbox
+│   ├── .env.example                               # Variables de backend (BD, JWT, cifrado, Google, BD de prueba)
 │   ├── package.json
 │   └── tsconfig.json
 ├── frontend/
@@ -129,25 +171,33 @@ flowchart LR
 │   │   ├── features/
 │   │   │   ├── space-catalog/                     # SLICE: Catálogo interactivo y filtros
 │   │   │   │   ├── SpaceCatalogView.tsx
+│   │   │   │   ├── space-catalog.types.ts
 │   │   │   │   └── use-space-catalog.ts
 │   │   │   ├── space-detail/                      # SLICE [REQ-01]: Modal <dialog>, fallbacks CA #3/#4/#6
 │   │   │   │   ├── SpaceDetailModal.tsx
 │   │   │   │   ├── SpaceFallbackImage.tsx
 │   │   │   │   ├── space-detail.types.ts
 │   │   │   │   └── use-space-detail.ts
-│   │   │   └── space-availability/                # SLICE [REQ-02]: Badges y grilla horaria (06:00-21:00)
-│   │   │       ├── AvailabilityBadge.tsx
-│   │   │       ├── SpaceHourlySlotsGrid.tsx
-│   │   │       ├── space-availability.types.ts
-│   │   │       └── use-space-availability.ts
+│   │   │   ├── space-availability/                # SLICE [REQ-02]: Badges y grilla horaria (06:00-21:00)
+│   │   │   │   ├── AvailabilityBadge.tsx
+│   │   │   │   ├── SpaceHourlySlotsGrid.tsx
+│   │   │   │   ├── space-availability.types.ts
+│   │   │   │   └── use-space-availability.ts
+│   │   │   └── google-calendar/                   # SLICE [REQ-03]: Conexión, citas sincronizadas, botones T07 y .ics
+│   │   │       ├── GoogleCalendarPanel.tsx
+│   │   │       ├── google-calendar.schemas.ts     # [T05] Contratos de las respuestas del backend
+│   │   │       ├── google-calendar.types.ts
+│   │   │       └── use-google-calendar.ts
 │   │   ├── shared/
 │   │   │   ├── api/client.ts                      # Cliente HTTP con timeout de 10s y JWT
+│   │   │   ├── api/response-validation.ts         # [T05] Validación en tiempo de ejecución de respuestas JSON
 │   │   │   └── components/Toast.tsx               # Notificaciones emergentes Popover Top-Layer (CA #5)
 │   │   ├── App.tsx
 │   │   ├── main.tsx
 │   │   └── index.css
 │   ├── index.html
 │   ├── package.json
+│   ├── postcss.config.js
 │   ├── tailwind.config.js
 │   ├── tsconfig.json
 │   └── vite.config.ts
@@ -157,7 +207,8 @@ flowchart LR
 │   ├── 03_triggers_and_validations.sql            # Triggers de validación horaria y de disciplinas
 │   ├── 04_seed_data.sql                           # Datos semilla de los 12 espacios deportivos UNAL
 │   ├── 05_views_and_queries.sql                   # Vistas y función fn_disponibilidad_espacio()
-│   ├── DB-UnalSpace.sql                           # Script maestro consolidado de PostgreSQL 16+
+│   ├── 06_google_calendar_sync.sql                # [T02] conexiones_google, outbox sincronizaciones_calendario, log y triggers
+│   ├── DB-UnalSpace.sql                           # Script maestro consolidado (incluye la sección de Google Calendar)
 │   └── drafts/
 │       └── DB_000.sql                             # Borrador inicial del modelo (histórico, no se ejecuta)
 ├── docs/
@@ -165,26 +216,38 @@ flowchart LR
 │   │   ├── 0001-usar-postgresql-como-base-de-datos-principal.md
 │   │   ├── 0002-vertical-slice-architecture-fullstack.md
 │   │   ├── 0003-seleccion-stack-tecnologico.md
-│   │   └── 0004-primer-incremento-y-convenciones.md
+│   │   ├── 0004-primer-incremento-y-convenciones.md
+│   │   └── 0005-sincronizacion-unidireccional-google-calendar.md
+│   ├── api/                                       # Documentación de interfaz de la Entrega 2
+│   │   ├── README.md
+│   │   └── openapi.yaml
+│   ├── delivery-2/README.md                       # Trazabilidad, pruebas y defensa de la Entrega 2
+│   ├── demo/SCRUM-15-demo-cuentas-de-prueba.md    # [T10] Guion de la demo con cuentas de prueba
+│   ├── google-cloud/                              # [T01] Evidencia de configuración en Google Cloud (capturas)
 │   ├── rfc/
 │   │   └── rfc-001-incremento-1-espacios-deportivos.md
 │   ├── requirements/                              # Requerimientos del sistema
 │   │   ├── REQ-01.md
 │   │   ├── REQ-02.md
+│   │   ├── REQ-03.md                              # Sincronización de citas con Google Calendar
 │   │   └── drafts/REQ-001-borrador.md             # Borrador anterior (histórico)
 │   ├── user-stories/
 │   │   ├── HU-001.md
-│   │   └── HU-002.md
+│   │   ├── HU-002.md
+│   │   └── HU-003.md
 │   ├── design/                                    # Entregables de diseño
 │   │   ├── 01_Architectural_and_Detailed_Design.md
 │   │   └── 02_Interaction_and_Data_Design.md
 │   ├── database/
+│   │   ├── DB-REQ-03_modelo_sincronizacion.md     # Modelo de datos de la sincronización (REQ-03)
 │   │   └── documentacion_bd_unal_space.tex        # Documentación técnica de la Base de Datos en LaTeX
 │   └── templates/                                 # Plantillas institucionales
 │       ├── adr_template.md
 │       ├── rfc_template.md
 │       ├── design-deliverable-1-template.md
 │       └── design-deliverable-2-template.md
+├── .env.example                                   # Variables de Google API de referencia
+├── Class_19_Collaborative_Implementation_Lab.md   # Laboratorio de implementación colaborativa
 ├── docker-compose.yml                             # Contenedor PostgreSQL 16-alpine (America/Bogota)
 └── README.md
 ```
@@ -343,6 +406,8 @@ cd backend
 npm test
 ```
 
+Estado actual: **132 pruebas pasan** en 12 archivos de Vitest; las 3 de persistencia quedan como *skipped* si no hay `TEST_DATABASE_URL` (135 en total). El frontend aún no tiene pruebas automatizadas; se verifica con la compilación estricta de TypeScript (ver abajo).
+
 **Pruebas de persistencia (Entrega 2).** [`google-calendar.persistence.test.ts`](backend/src/features/google-calendar-sync/google-calendar.persistence.test.ts) corre contra una base PostgreSQL **de prueba**, separada de la de desarrollo:
 
 1. Con PostgreSQL 16+ corriendo (por ejemplo `docker compose up -d`), deja en `backend/.env` la línea `TEST_DATABASE_URL` que trae `.env.example` (base `unal_space_test`).
@@ -372,6 +437,7 @@ El curso permite usar asistentes de IA y pide declararlo. Cada integrante debe p
 | Herramienta | Dónde | Para qué |
 | --- | --- | --- |
 | Claude (Anthropic) | Trabajo de Oscar Andrés Andrade (SCRUM-9, SCRUM-13, SCRUM-15 y preparación de la Entrega 2) y la reorganización del repositorio (commit `09f084c`). Los commits van a nombre del integrante que revisó y subió el cambio. | Reorganización del repositorio; validación de respuestas del API (SCRUM-9); eliminación de secretos publicados; pruebas de controlador, regla de negocio y persistencia de la Entrega 2; `docs/api/openapi.yaml`; `docs/delivery-2/`; guion de la demo; secciones de este README; borrador de la presentación |
+| Claude (Anthropic), con Claude Code | Trabajo de Juan Sebastián Rodríguez León (`@jrodriguezleo`): T07 (SCRUM-12, PR #5) y T08 (SCRUM-13, PR #6), que llegaron a `main` dentro del PR #10, y soporte de integración y ejecución. El código fue revisado y subido por él. | **T07:** botones "Agendar en Google Calendar" por cita y "Agendar todas en Google Calendar (N)", endpoint `POST /api/google-calendar/reservations/schedule-all`, campo `puedeAgendarEnGoogle` y sus pruebas (`schedule-all.test.ts`). **T08:** 72 pruebas nuevas del slice `google-calendar-sync` (38 unitarias, 10 de integración y 24 de seguridad) con su arnés de pruebas; esas pruebas encontraron y corrigieron dos fallas: el backend respondía 503 "Error de conexión" ante un id de reserva inválido (ahora 400 `VALIDATION_ERROR`) y el `.ics` permitía inyectar propiedades con retornos de carro sueltos. **Apoyo:** configuración del OAuth en Google Cloud (pantalla de consentimiento, usuarios de prueba, cliente web y redirect URI), resolución de merges entre `development` y `main`, y ejecución local del proyecto (variables de `backend/.env`, base de datos y arranque) |
 | Gemini, Claude y Perplexity | Todo el equipo, cada uno en las tareas de su parte | Consultas, apoyo para escribir y revisar código y documentación, y búsqueda de información |
 
 > Cada integrante revisó lo generado con IA en su parte y debe poder explicarlo en la defensa.
